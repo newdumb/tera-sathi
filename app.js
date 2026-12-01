@@ -5,7 +5,10 @@ const KEY = 'terasathi_v1p';
 const VERSION = 'v1p-2026-12-01';
 
 // ───── state (device only) ─────
-const fresh = () => ({ lang:'', simple:false, text:'normal', theme:'light', cards:[], people:[], checkin:{ to:[], time:'09:00', last:'', streak:0, msg:'' }, fraud:{}, fraudNotes:{ complaint:'', bank:'' }, started:false });
+const fresh = () => ({ lang:'', simple:false, text:'normal', theme:'light', cards:[], people:[], checkin:{ to:[], time:'09:00', last:'', streak:0, msg:'' }, fraud:{}, fraudNotes:{ complaint:'', bank:'' }, alert:{ location:true, medical:false }, started:false });
+// Mobility and care needs (V7 "Mobility and care needs") and what the QR / Medical ID may show.
+const MOBILITY = [['stick','Walks with a stick','छड़ी के सहारे चलते हैं'],['wheelchair','Uses a wheelchair','व्हीलचेयर इस्तेमाल करते हैं'],['bedridden','Bedridden','बिस्तर पर हैं'],['oxygen','Needs oxygen','ऑक्सीजन चाहिए'],['hearing','Hard of hearing','कम सुनाई देता है'],['memory','Memory problems','याददाश्त की समस्या']];
+const SHOWN = [['dob','Date of birth','जन्म तिथि',true],['group','Blood group','ब्लड ग्रुप',true],['allergies','Allergies','एलर्जी',true],['conditions','Illnesses','बीमारियाँ',true],['meds','Medicines','दवाइयाँ',true],['contacts','Who to call','किसे फ़ोन करें',true],['address','Home address and getting in','घर का पता और अंदर कैसे आएँ',false],['insurance','Insurance','बीमा',false]];
 // Anything read from storage or a backup file is cleaned field by field: wrong types are dropped,
 // ids are letters and digits only (they are used inside button actions), lengths are capped.
 function cleanState(d){
@@ -14,9 +17,10 @@ function cleanState(d){
   const str = (v, n) => (typeof v === 'string' || typeof v === 'number') ? String(v).slice(0, n) : '';
   const newId = () => Math.random().toString(36).slice(2, 9);
   const seen = new Set(); const okId = v => { const id = (typeof v === 'string' && /^[a-z0-9]{1,16}$/i.test(v) && !seen.has(v)) ? v : newId(); seen.add(id); return id; };
-  const CK = ['name','dob','group','phone','address','landmark','conditions','allergies','meds','doctor','callName','callPhone','pref','insurance','notes'];
+  const CK = ['name','dob','group','phone','address','landmark','conditions','allergies','meds','doctor','callName','callPhone','pref','insurance','notes','floor','access','crewNotes','nearbyName','nearbyPhone'];
+  const MOBK = ['stick','wheelchair','bedridden','oxygen','hearing','memory']; const SHOWD = { dob:true, group:true, allergies:true, conditions:true, meds:true, contacts:true, address:false, insurance:false };
   let selfSeen = false;
-  f.cards = (Array.isArray(d.cards) ? d.cards : []).filter(obj).slice(0, 6).map(c => { const o = { id: okId(c.id), self: c.self === true && !selfSeen, who: str(c.who, 40) }; if (o.self) selfSeen = true; CK.forEach(k => { o[k] = str(c[k], 300); }); if (!['A+','A-','B+','B-','AB+','AB-','O+','O-'].includes(o.group)) o.group = ''; return o; }).filter(c => c.name);
+  f.cards = (Array.isArray(d.cards) ? d.cards : []).filter(obj).slice(0, 6).map(c => { const o = { id: okId(c.id), self: c.self === true && !selfSeen, who: str(c.who, 40) }; if (o.self) selfSeen = true; CK.forEach(k => { o[k] = str(c[k], 300); }); o.mobility = (Array.isArray(c.mobility) ? c.mobility : []).filter(m => MOBK.includes(m)); o.shown = {}; Object.keys(SHOWD).forEach(k => { o.shown[k] = obj(c.shown) && typeof c.shown[k] === 'boolean' ? c.shown[k] : SHOWD[k]; }); if (!['A+','A-','B+','B-','AB+','AB-','O+','O-'].includes(o.group)) o.group = ''; return o; }).filter(c => c.name);
   let favSeen = false;
   f.people = (Array.isArray(d.people) ? d.people : []).filter(obj).slice(0, 50).map(x => { const o = { id: okId(x.id), name: str(x.name, 60), phone: str(x.phone, 20), rel: str(x.rel, 30), area: str(x.area, 60), fav: x.fav === true && !favSeen }; if (o.fav) favSeen = true; return o; }).filter(x => x.name && x.phone);
   const ci = obj(d.checkin) ? d.checkin : {}; const pids = new Set(f.people.map(x => x.id));
@@ -25,6 +29,7 @@ function cleanState(d){
   const fn = obj(d.fraudNotes) ? d.fraudNotes : {}; f.fraudNotes = { complaint: str(fn.complaint, 60), bank: str(fn.bank, 60) };
   f.lang = ['en','hi'].includes(d.lang) ? d.lang : ''; f.simple = d.simple === true; f.text = ['normal','large','xl'].includes(d.text) ? d.text : 'normal';
   f.theme = d.theme === 'dark' ? 'dark' : 'light'; f.started = d.started === true;
+  const al = obj(d.alert) ? d.alert : {}; f.alert = { location: al.location !== false, medical: al.medical === true };
   return f;
 }
 let S = (() => { try { return cleanState(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return fresh(); } })();
@@ -69,7 +74,9 @@ const P = {
   menu:'<path d="M3 6h18M3 12h18M3 18h18"/>',
 };
 const MS = { phone:'call', alert:'emergency', card:'badge', plane:'flight', list:'contact_phone', shield:'gpp_maybe', pin:'share_location', check:'check_circle', heart:'favorite', users:'group', gear:'settings', home:'home', back:'arrow_back', plus:'add', edit:'edit', trash:'delete', chat:'chat', x:'close', search:'search', link:'open_in_new', calendar:'calendar_add_on', print:'print', download:'download', upload:'upload', star:'star', info:'info', fire:'local_fire_department', menu:'menu', chev:'chevron_right', warn:'warning', where:'location_on', tick:'check' };
-const ic = (n, cls='') => `<span class="ms fill ${cls}" aria-hidden="true">${MS[n] || 'info'}</span>`;
+// The QR icon is drawn here: it is not in the icon font kept inside the app.
+const QR_ICON = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" style="font-size:1.25em;vertical-align:-.2em"><path d="M3 3h8v8H3zm2 2v4h4V5zm8-2h8v8h-8zm2 2v4h4V5zM3 13h8v8H3zm2 2v4h4v-4zm8-2h3v3h-3zm3 3h2v2h-2zm2-3h3v3h-3zm-5 5h3v3h-3zm5 0h3v3h-3z"/></svg>';
+const ic = (n, cls='') => n === 'qr' ? `<span class="${cls}" aria-hidden="true" style="display:inline-flex">${QR_ICON}</span>` : `<span class="ms fill ${cls}" aria-hidden="true">${MS[n] || 'info'}</span>`;
 
 // ───── helpers ─────
 const go = h => { location.hash = h; };
@@ -151,7 +158,7 @@ SCREENS.welcome = () => `<div class="welcome">
     ${S.lang ? `<div class="label" style="margin-top:16px">${L('Who will use this phone?','यह फ़ोन कौन इस्तेमाल करेगा?')}</div><div class="seg" style="margin-top:6px;display:flex">${[[false,'Me','मैं'],[true,'An older person — big buttons','बुज़ुर्ग — बड़े बटन']].map(([v,en,hi]) => `<button style="flex:1" aria-pressed="${S.simple===v}" onclick="S.simple=${v};save();render()">${L(en,hi)}</button>`).join('')}</div>
     <div class="callout info" style="margin-top:16px">${ic('shield')}<div>${L('No account and no sign-up. Everything you write stays on this phone — we have no server and see nothing.','कोई खाता नहीं, कोई साइन-अप नहीं। आप जो लिखते हैं वह इसी फ़ोन पर रहता है — हमारा कोई सर्वर नहीं, हम कुछ नहीं देखते।')}</div></div>
     <div class="callout warn" style="margin-top:10px">${ic('warn')}<div>${L('This app does not send help by itself and is not a medical service. In an emergency, call 112 or 108.','यह ऐप खुद मदद नहीं भेजता और यह मेडिकल सेवा नहीं है। आपातकाल में 112 या 108 पर फ़ोन करें।')}</div></div>
-    <button class="btn primary lg block" style="margin-top:16px" onclick="S.started=true;save();go('#/home');render()">${L('Start','शुरू करें')}</button>` : ''}
+    <button class="btn primary lg block" style="margin-top:16px" onclick="S.started=true;save();go(S.people.length ? '#/home' : '#/first-contact');render()">${L('Start','शुरू करें')}</button>` : ''}
     <div class="sos-row" style="margin-top:14px">${callBtn('112','112','danger')}${callBtn('108','108','soft-red')}</div></div></main></div>`;
 
 // ───── home ─────
@@ -188,20 +195,21 @@ SCREENS.home = () => {
 SCREENS.more = () => `${head(L('Everything','सब कुछ'), '', false)}<div class="stack s">${NAV.filter(n => n[0] !== 'home').map(([k,i,en,hi]) => `<button class="need-tile" style="flex-direction:row;align-items:center" onclick="go('#/${k}')"><span class="ico teal">${ic(i)}</span><span class="t grow">${L(en,hi)}</span>${ic('chev','chev')}</button>`).join('')}</div>`;
 
 // ───── emergency mode ─────
-SCREENS.emergency = () => { const c = myCard(); return `
+SCREENS.emergency = () => { const who = S.cards.filter(x => !x.self); const c = (UI.emerFor && S.cards.find(x => x.id === UI.emerFor)) || myCard(); return `
   <div class="emer"><h1 style="margin-bottom:14px">${L('Call first. Then everything else.','पहले फ़ोन करें। बाक़ी सब बाद में।')}</h1>
+   ${who.length ? `<div class="eyebrow" style="color:rgba(255,255,255,.85);margin-bottom:8px">${L('Who needs help?','किसे मदद चाहिए?')}</div><div class="chips" style="margin-bottom:14px">${[[myCard() ? myCard().id : '', L('Me','मैं')]].concat(who.map(x => [x.id, x.name + (x.who ? ' · ' + x.who : '')])).map(([id, label]) => `<button class="chip emer-chip" aria-pressed="${(c ? c.id : '') === id}" onclick="UI.emerFor='${id}';render()">${esc(label)}</button>`).join('')}</div>` : ''}
    <div class="grid-2">${[['112','National Emergency — police, fire, ambulance','राष्ट्रीय आपातकाल — पुलिस, आग, एम्बुलेंस'],['108','Ambulance — free','एम्बुलेंस — मुफ़्त']].map(([n,en,hi]) => `<a class="big-call" href="${tel(n)}"><span class="ico red lg">${ic('phone')}</span><span><span class="n">${n}</span><br><span class="l">${L(en,hi)}</span></span></a>`).join('')}</div>
    <div class="stack s" style="margin-top:14px">
     <div class="emer-step"><span class="step-no">1</span><div><b>${L('Call 112 or 108.','112 या 108 पर फ़ोन करें।')}</b> ${L('Say the address first, then what happened.','पहले पता बताएँ, फिर क्या हुआ।')}</div></div>
-    <div class="emer-step"><span class="step-no">2</span><div><b>${L('Tell your people.','अपने लोगों को बताएँ।')}</b> <button class="btn sm" style="background:#fff;color:#8E1A2A;margin-left:6px" onclick="go('#/location')">${ic('pin')} ${L('Send my location','मेरी लोकेशन भेजें')}</button></div></div>
-    <div class="emer-step"><span class="step-no">3</span><div><b>${L('Show the emergency card','आपातकालीन कार्ड दिखाएँ')}</b> ${L('to the ambulance or hospital.','एम्बुलेंस या अस्पताल को।')} ${S.cards.length ? `<button class="btn sm" style="background:#fff;color:#8E1A2A;margin-left:6px" onclick="A.show('${(c||S.cards[0]).id}')">${ic('card')} ${L('Show card','कार्ड दिखाएँ')}</button>` : ''}</div></div>
+    <div class="emer-step"><span class="step-no">2</span><div><b>${L('Tell your people.','अपने लोगों को बताएँ।')}</b> <button class="btn sm" style="background:#fff;color:#8E1A2A;margin-left:6px" onclick="A.alertStart()">${ic('warn')} ${L('Alert my people','मेरे लोगों को सूचना दें')}</button> <button class="btn sm" style="background:rgba(255,255,255,.15);color:#fff;margin-left:4px" onclick="go('#/location')">${ic('pin')} ${L('Send my location','मेरी लोकेशन भेजें')}</button></div></div>
+    <div class="emer-step"><span class="step-no">3</span><div><b>${L('Show the emergency card','आपातकालीन कार्ड दिखाएँ')}</b> ${L('to the ambulance or hospital.','एम्बुलेंस या अस्पताल को।')} ${S.cards.length ? `<button class="btn sm" style="background:#fff;color:#8E1A2A;margin-left:6px" onclick="go('#/card');A.show('${(c||S.cards[0]).id}')">${ic('card')} ${L('Show card','कार्ड दिखाएँ')}</button><button class="btn sm" style="background:rgba(255,255,255,.15);color:#fff;margin-left:4px" onclick="A.qr('${(c||S.cards[0]).id}')">${ic('qr')} QR</button>` : ''}</div></div>
     <div class="emer-step"><span class="step-no">4</span><div><b>${L('Do not move someone hurt in an accident','दुर्घटना में घायल को हिलाएँ नहीं')}</b> ${L('unless they are in danger where they are.','जब तक वहाँ ख़तरा न हो।')}</div></div></div></div>
   ${c && c.address ? `<div class="card" style="margin-top:16px"><h3>${L('Words to read out','पढ़कर सुनाने के शब्द')}</h3><div class="script" style="margin-top:10px">${esc(scriptFor(c))}</div><p class="tiny muted" style="margin-top:6px">${L('From your emergency card. No app can book 108; nothing is booked until someone on the phone says so.','आपके आपातकालीन कार्ड से। कोई ऐप 108 बुक नहीं कर सकता; जब तक फ़ोन पर कोई न कहे, कुछ बुक नहीं होता।')}</p></div>` : `<div class="callout info" style="margin-top:16px">${ic('info')}<div class="grow">${L('Add your home address to your emergency card, and the words to read out on the phone will be ready here.','अपने आपातकालीन कार्ड में घर का पता जोड़ें, तो फ़ोन पर पढ़ने के शब्द यहाँ तैयार रहेंगे।')}</div><button class="btn primary sm" onclick="A.newCard(true)">${L('Add','जोड़ें')}</button></div>`}
   <div class="grid-2" style="margin-top:16px"><button class="need-tile" onclick="go('#/away')"><span class="ico blue">${ic('plane')}</span><span><span class="t">${L('Is the emergency in another city?','क्या आपातकाल दूसरे शहर में है?')}</span><br><span class="s">${L('108 from your phone rings your own city','आपके फ़ोन से 108 आपके अपने शहर में लगता है')}</span></span></button>
    <button class="need-tile" onclick="go('#/numbers')"><span class="ico violet">${ic('list')}</span><span><span class="t">${L('Other numbers','दूसरे नंबर')}</span><br><span class="s">181 · 1098 · 101 · 14416</span></span></button></div>`; };
 function scriptFor(c){
   const me = myCard();
-  return [fill(L('My address is {a}.','मेरा पता है {a}।'), { a: c.address }), c.landmark ? fill(L('Landmark: {l}.','पहचान: {l}।'), { l: c.landmark }) : '', c.name ? fill(L('The patient is {n}{age}.','मरीज़ {n}{age} हैं।'), { n: c.name, age: c.dob ? ', ' + L('born','जन्म') + ' ' + c.dob : '' }) : '', (me && me.phone) ? fill(L('Call me back on {p}.','मुझे {p} पर वापस फ़ोन करें।'), { p: me.phone }) : ''].filter(Boolean).join('\n').replace(/&amp;/g,'&').replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
+  return [fill(c.self ? L('My address is {a}.','मेरा पता है {a}।') : L('The address is {a}.','पता है {a}।'), { a: c.address }), c.landmark ? fill(L('Landmark: {l}.','पहचान: {l}।'), { l: c.landmark }) : '', c.floor ? fill(L('Floor: {f}.','मंज़िल: {f}।'), { f: c.floor }) : '', c.access ? fill(L('Getting in: {g}.','अंदर कैसे आएँ: {g}।'), { g: c.access }) : '', c.name ? fill(L('The patient is {n}{age}.','मरीज़ {n}{age} हैं।'), { n: c.name, age: c.dob ? ', ' + L('born','जन्म') + ' ' + c.dob : '' }) : '', mobilityText(c) ? fill(L('The patient: {m}.','मरीज़: {m}।'), { m: mobilityText(c) }) : '', (me && me.phone) ? fill(L('Call me back on {p}.','मुझे {p} पर वापस फ़ोन करें।'), { p: me.phone }) : ''].filter(Boolean).join('\n').replace(/&amp;/g,'&').replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
 }
 
 // ───── emergency cards ─────
@@ -211,12 +219,16 @@ const CARD_FIELDS = [
   ['conditions','Illnesses or conditions','बीमारियाँ','text','e.g. diabetes, high BP'], ['allergies','Allergies','एलर्जी','text','e.g. penicillin'], ['meds','Medicines taken regularly','नियमित दवाइयाँ','text','as written on the prescription'],
   ['doctor','Doctor and phone','डॉक्टर और फ़ोन','text',''], ['callName','Who to call','किसे फ़ोन करें','text',''], ['callPhone','Their phone','उनका फ़ोन','tel',''],
   ['pref','Preferred hospital','पसंदीदा अस्पताल','text',''], ['insurance','Insurance / Ayushman / CGHS / ESI','बीमा / आयुष्मान / CGHS / ESI','text',''], ['notes','Anything else','और कुछ','text',''],
+  ['floor','Floor and lift','मंज़िल और लिफ़्ट','text','e.g. 3rd floor, small lift'], ['access','Getting in','अंदर कैसे आएँ','text','e.g. stretcher fits the stairs, gate code'], ['crewNotes','Notes for the ambulance crew','एम्बुलेंस टीम के लिए नोट','text','e.g. speak slowly, dog in the house'],
+  ['nearbyName','Someone nearby who can reach them fast','पास में कोई जो जल्दी पहुँच सके','text','neighbour or relative'], ['nearbyPhone','Their phone','उनका फ़ोन','tel',''],
 ];
+const PICKUP = ['floor','access','crewNotes','nearbyName','nearbyPhone'];
 A.newCard = (self) => { if (S.cards.length >= 6) { toast(L('Up to six cards.','ज़्यादा से ज़्यादा छह कार्ड।')); return; } UI.editCard = { id: uid(), self: !!self && !myCard(), who: self && !myCard() ? 'Me' : '' }; go('#/card-edit'); render(); };
 A.editCard = id => { UI.editCard = { ...S.cards.find(c => c.id === id) }; go('#/card-edit'); render(); };
 A.saveCard = (form) => {
   const c = UI.editCard; if (!c) return false; const fd = new FormData(form);
   CARD_FIELDS.forEach(([k]) => { c[k] = String(fd.get(k) || '').trim().slice(0, 300); });
+  c.mobility = fd.getAll('mob').filter(m => MOBILITY.some(x => x[0] === m)); c.shown = Object.fromEntries(SHOWN.map(([k]) => [k, fd.getAll('show').includes(k)]));
   c.who = String(fd.get('who') || c.who || '').trim().slice(0, 40);
   if (!c.name) { toast(L('Write the name first.','पहले नाम लिखें।')); return false; }
   const i = S.cards.findIndex(x => x.id === c.id); if (i >= 0) S.cards[i] = c; else S.cards.push(c);
@@ -243,20 +255,98 @@ A.importCard = input => {
     S.cards.push(c); save(); toast(fill(L('Card for {n} added.','{n} का कार्ड जुड़ गया।'), { n: c.name })); render();
   }).catch(() => toast(L('That is not a Tera Sathi card file.','यह तेरा साथी की कार्ड फ़ाइल नहीं है।')));
 };
-const cardText = c => [L('EMERGENCY CARD','आपातकालीन कार्ड') + ' — ' + c.name, ...CARD_FIELDS.slice(1).filter(([k]) => c[k]).map(([k,en,hi]) => `${L(en,hi)}: ${c[k]}`), L('Written by the family. Not a medical record.','परिवार ने लिखा। मेडिकल रिकॉर्ड नहीं।')].join('\n');
+const mobilityText = (c, en) => (c.mobility || []).map(m => { const x = MOBILITY.find(y => y[0] === m); return x ? (en ? x[1] : L(x[1], x[2])) : ''; }).filter(Boolean).join(', ');
+const cardText = c => [L('EMERGENCY CARD','आपातकालीन कार्ड') + ' — ' + c.name, ...CARD_FIELDS.slice(1).filter(([k]) => c[k]).map(([k,en,hi]) => `${L(en,hi)}: ${c[k]}`), mobilityText(c) ? L('Mobility','चलना-फिरना') + ': ' + mobilityText(c) : '', L('Written by the family. Not a medical record.','परिवार ने लिखा। मेडिकल रिकॉर्ड नहीं।')].filter(Boolean).join('\n');
+// What the QR holds: only the ticked parts, plain text, readable by any phone camera without internet.
+const shownOn = (c, k) => c.shown ? c.shown[k] !== false && (c.shown[k] === true || (SHOWN.find(x => x[0] === k) || [])[3]) : (SHOWN.find(x => x[0] === k) || [])[3];
+// Labels stay in English (what a crew or doctor reads, and three times shorter than Hindi);
+// the family's own words stay as they wrote them.
+function qrText(c){
+  const rows = ['EMERGENCY CARD (Tera Sathi)', 'Name' + ': ' + c.name];
+  const add = (k, label, val) => { if (shownOn(c, k) && val) rows.push(label + ': ' + val); };
+  add('dob', 'Born', c.dob); add('group', 'Blood group', c.group || 'not known');
+  add('allergies', 'Allergies', c.allergies); add('conditions', 'Illnesses', c.conditions); add('meds', 'Medicines', c.meds);
+  if (shownOn(c, 'contacts')) { if (c.callPhone || c.callName) rows.push('Call' + ': ' + [c.callName, c.callPhone].filter(Boolean).join(' ')); if (c.nearbyPhone) rows.push('Nearby' + ': ' + [c.nearbyName, c.nearbyPhone].filter(Boolean).join(' ')); }
+  if (shownOn(c, 'address')) { add('address', 'Address', [c.address, c.landmark].filter(Boolean).join(', ')); add('address', 'Floor and lift', c.floor); add('address', 'Getting in', c.access); }
+  if (mobilityText(c, true)) rows.push('Mobility' + ': ' + mobilityText(c, true));
+  add('insurance', 'Insurance', c.insurance);
+  if (c.crewNotes) rows.push('Notes' + ': ' + c.crewNotes);
+  rows.push('Written by the family. Not a medical record.');
+  let t = rows.join('\n'); while (new TextEncoder().encode(t).length > 1800) t = t.slice(0, -40);
+  return t;
+}
+const READY = [['group','Blood group','ब्लड ग्रुप'],['address','Home address','घर का पता'],['landmark','Landmark','पहचान की जगह'],['floor','Floor and lift','मंज़िल और लिफ़्ट'],['allergies','Allergies','एलर्जी'],['conditions','Illnesses','बीमारियाँ'],['meds','Medicines','दवाइयाँ'],['callPhone','Who to call','किसे फ़ोन करें']];
+const readiness = c => { const missing = READY.filter(([k]) => !c[k]); return { done: READY.length - missing.length, total: READY.length, missing }; };
+const qrSvg = (c, label) => { try { return QR.svg(qrText(c), { label: label || L('QR code of the emergency card','आपातकालीन कार्ड का QR कोड') }); } catch (e) { return ''; } };
+A.qr = id => { const c = S.cards.find(x => x.id === id); if (!c) return;
+  UI.sheet = `<div class="sheet-head"><div><span class="eyebrow">${L('Show to the ambulance or the doctor','एम्बुलेंस या डॉक्टर को दिखाएँ')}</span><h2 style="margin-top:4px">${esc(c.name)}</h2><p class="small muted">${L('Blood group','ब्लड ग्रुप')}: ${esc(c.group || L('not known','पता नहीं'))}${c.allergies ? ' · ' + L('allergies','एलर्जी') + ': ' + esc(c.allergies) : ''}</p></div><button class="x" aria-label="${L('Close','बंद करें')}" onclick="A.close()">${ic('x')}</button></div>
+   <div class="qr-box" id="qr-box">${qrSvg(c)}</div>
+   <p class="small" style="text-align:center;margin-top:10px"><b>${L('Scan with any phone camera — no app or internet needed.','किसी भी फ़ोन के कैमरे से स्कैन करें — कोई ऐप या इंटरनेट नहीं चाहिए।')}</b></p>
+   <div class="callout warn" style="margin-top:10px">${ic('warn')}<div>${L('Anyone who scans it can read and keep what it shows. Show it only to the ambulance crew or the doctor treating you. It cannot be switched off after a scan.','जो भी इसे स्कैन करे, वह इसमें दिखी बातें पढ़ और रख सकता है। इसे सिर्फ़ एम्बुलेंस टीम या इलाज करने वाले डॉक्टर को दिखाएँ। स्कैन के बाद इसे बंद नहीं किया जा सकता।')}</div></div>
+   <details style="margin-top:10px"><summary class="small" style="cursor:pointer;font-weight:700;color:var(--primary)">${L('What is in this QR code','इस QR कोड में क्या है')}</summary><pre class="script" style="margin-top:8px;white-space:pre-wrap">${esc(qrText(c))}</pre></details>
+   <div class="row wrap" style="margin-top:12px"><button class="btn primary" onclick="A.qrPng('${c.id}')">${ic('download')} ${L('Save as picture','तस्वीर के रूप में सहेजें')}</button><button class="btn outline" onclick="A.medId('${c.id}')">${ic('card')} ${L('Medical ID','मेडिकल ID')}</button><button class="btn ghost" onclick="A.close();A.editCard('${c.id}')">${ic('edit')} ${L('Change what it shows','इसमें क्या दिखे, बदलें')}</button></div>`;
+  render(); };
+// Draws the QR (and, for the Medical ID, the card) on a canvas and saves it as a PNG.
+function drawQR(ctx, c, x, y, w){ const q = QR.encode(qrText(c)); const n = q.size + 8, s = Math.floor(w / n); ctx.fillStyle = '#fff'; ctx.fillRect(x, y, n * s, n * s); ctx.fillStyle = '#000';
+  q.modules.forEach((row, yy) => row.forEach((on, xx) => { if (on) ctx.fillRect(x + (xx + 4) * s, y + (yy + 4) * s, s, s); })); return n * s; }
+function wrapText(ctx, text, x, y, maxW, lh){ const words = String(text).split(/\s+/); let line = ''; for (const w of words) { const t = line ? line + ' ' + w : w; if (ctx.measureText(t).width > maxW && line) { ctx.fillText(line, x, y); y += lh; line = w; } else line = t; } if (line) { ctx.fillText(line, x, y); y += lh; } return y; }
+const savePng = (canvas, name) => { canvas.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; a.click(); }, 'image/png'); };
+const safeName = c => (c.name.replace(/[^\w\u0900-\u097F]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'card');
+A.qrPng = id => { const c = S.cards.find(x => x.id === id); if (!c) return; const cv = document.createElement('canvas'); cv.width = 720; cv.height = 860; const ctx = cv.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 720, 860); const side = drawQR(ctx, c, 40, 30, 640);
+  ctx.fillStyle = '#16324F'; ctx.font = '700 34px "Plus Jakarta Sans", "Nirmala UI", sans-serif'; ctx.fillText(c.name, 40, side + 80);
+  ctx.fillStyle = '#46586B'; ctx.font = '24px "Plus Jakarta Sans", "Nirmala UI", sans-serif'; wrapText(ctx, L('Emergency card · scan with any phone camera · written by the family, not a medical record','आपातकालीन कार्ड · किसी भी फ़ोन कैमरे से स्कैन करें · परिवार ने लिखा, मेडिकल रिकॉर्ड नहीं'), 40, side + 120, 640, 32);
+  savePng(cv, 'tera-sathi-qr-' + safeName(c) + '.png'); toast(L('Picture saved. Keep it in your gallery or print it.','तस्वीर सहेजी गई। गैलरी में रखें या प्रिंट करें।')); };
+// Medical ID: V7's front / back card. Front = health, back = who to call and the QR.
+A.medId = id => { const c = S.cards.find(x => x.id === id); if (!c) return; UI.medFlip = false;
+  const row = (k, label, val) => shownOn(c, k) && val ? `<div class="mid-row"><span>${label}</span><b>${esc(val)}</b></div>` : '';
+  const people = [[c.callName, c.callPhone], [c.nearbyName, c.nearbyPhone]].filter(p => p[1]);
+  UI.sheet = `<div class="sheet-head"><div><h2>${L('Medical ID','मेडिकल ID')}</h2><p class="small muted">${L('What responders see first. Tap the card to see the back.','मदद करने वाले सबसे पहले यह देखते हैं। पीछे देखने के लिए कार्ड पर टैप करें।')}</p></div><button class="x" aria-label="${L('Close','बंद करें')}" onclick="A.close()">${ic('x')}</button></div>
+   <div class="mid" onclick="this.classList.toggle('flipped')" role="button" tabindex="0" aria-label="${L('Flip the card','कार्ड पलटें')}"><div class="mid-inner">
+    <div class="mid-face mid-front"><div class="mid-top"><span>${ic('card')} ${L('MEDICAL ID','मेडिकल ID')}</span><span class="mid-grp">${L('BLOOD','ब्लड')}<b>${esc(shownOn(c, 'group') ? (c.group || '?') : '—')}</b></span></div><div class="mid-name">${esc(c.name)}</div>
+     <div class="mid-body">${row('dob', L('Born','जन्म'), c.dob)}${row('allergies', L('Allergies','एलर्जी'), c.allergies)}${row('conditions', L('Illnesses','बीमारियाँ'), c.conditions)}${row('meds', L('Medicines','दवाइयाँ'), c.meds)}${mobilityText(c) ? `<div class="mid-row"><span>${L('Mobility','चलना-फिरना')}</span><b>${esc(mobilityText(c))}</b></div>` : ''}</div>
+     <div class="mid-foot">${L('Written by the family · not a medical record','परिवार ने लिखा · मेडिकल रिकॉर्ड नहीं')}</div></div>
+    <div class="mid-face mid-back"><div class="mid-top mid-top-red"><span>${ic('phone')} ${L('IN AN EMERGENCY, CALL','आपातकाल में फ़ोन करें')}</span></div>
+     <div class="mid-body">${shownOn(c, 'contacts') && people.length ? people.map(p => `<div class="mid-row"><b>${esc(p[0] || '')}</b><span>${esc(p[1])}</span></div>`).join('') : `<p class="small muted">${L('No one added yet.','अभी कोई नहीं जोड़ा।')}</p>`}<div class="mid-row"><b>112 · 108</b><span>${L('Emergency · Ambulance','आपातकाल · एम्बुलेंस')}</span></div></div>
+     <div class="mid-qr">${qrSvg(c)}</div></div></div></div>
+   <div class="row wrap" style="margin-top:14px;justify-content:center"><button class="btn primary" onclick="A.medIdPng('${c.id}')">${ic('download')} ${L('Download','डाउनलोड')}</button><button class="btn outline" onclick="A.shareText('${c.id}')">${ic('chat')} ${L('Share','शेयर')}</button><button class="btn outline" onclick="A.copyCard('${c.id}')">${ic('list')} ${L('Copy details','जानकारी कॉपी करें')}</button><button class="btn ghost" onclick="document.querySelector('.mid').classList.toggle('flipped')">${L('Show the other side','दूसरी तरफ़ दिखाएँ')}</button></div>
+   <p class="tiny muted" style="margin-top:10px;text-align:center">${L('To show it on the lock screen, see "Card on the lock screen".','लॉक स्क्रीन पर दिखाने के लिए "लॉक स्क्रीन पर कार्ड" देखें।')}</p>`;
+  render(); };
+A.medIdPng = id => { const c = S.cards.find(x => x.id === id); if (!c) return; const W = 1080, cv = document.createElement('canvas'); cv.width = W; cv.height = 1500; const ctx = cv.getContext('2d');
+  const F = w => `${w} "Plus Jakarta Sans", "Nirmala UI", sans-serif`;
+  ctx.fillStyle = '#EEF5FC'; ctx.fillRect(0, 0, W, 1500);
+  const g = ctx.createLinearGradient(0, 0, W, 0); g.addColorStop(0, '#16324F'); g.addColorStop(1, '#1769AA'); ctx.fillStyle = g; ctx.fillRect(40, 40, W - 80, 170);
+  ctx.fillStyle = '#fff'; ctx.font = F('700 30px'); ctx.fillText(L('MEDICAL ID','मेडिकल ID'), 80, 100); ctx.font = F('800 52px'); ctx.fillText(c.name.slice(0, 28), 80, 170);
+  ctx.fillStyle = '#C23847'; ctx.fillRect(W - 250, 70, 170, 110); ctx.fillStyle = '#fff'; ctx.font = F('700 24px'); ctx.fillText(L('BLOOD','ब्लड'), W - 225, 105); ctx.font = F('800 52px'); ctx.fillText(shownOn(c, 'group') ? (c.group || '?') : '—', W - 225, 165);
+  ctx.fillStyle = '#fff'; ctx.fillRect(40, 210, W - 80, 640); let y = 270;
+  const line = (label, val) => { if (!val) return; ctx.fillStyle = '#46586B'; ctx.font = F('600 26px'); ctx.fillText(label, 80, y); ctx.fillStyle = '#16324F'; ctx.font = F('700 32px'); y = wrapText(ctx, val, 330, y, W - 410, 42) + 14; };
+  if (shownOn(c, 'dob')) line(L('Born','जन्म'), c.dob); if (shownOn(c, 'allergies')) line(L('Allergies','एलर्जी'), c.allergies); if (shownOn(c, 'conditions')) line(L('Illnesses','बीमारियाँ'), c.conditions); if (shownOn(c, 'meds')) line(L('Medicines','दवाइयाँ'), c.meds); line(L('Mobility','चलना-फिरना'), mobilityText(c));
+  ctx.fillStyle = '#C23847'; ctx.fillRect(40, 880, W - 80, 70); ctx.fillStyle = '#fff'; ctx.font = F('800 30px'); ctx.fillText(L('IN AN EMERGENCY, CALL','आपातकाल में फ़ोन करें'), 80, 927);
+  ctx.fillStyle = '#fff'; ctx.fillRect(40, 950, W - 80, 510); y = 1010;
+  if (shownOn(c, 'contacts')) [[c.callName, c.callPhone], [c.nearbyName, c.nearbyPhone]].filter(p => p[1]).forEach(p => { ctx.fillStyle = '#16324F'; ctx.font = F('700 32px'); ctx.fillText(((p[0] || '') + '  ' + p[1]).slice(0, 32), 80, y); y += 54; });
+  ctx.fillStyle = '#16324F'; ctx.font = F('700 32px'); ctx.fillText('112 · 108', 80, y); y += 60;
+  ctx.fillStyle = '#46586B'; ctx.font = F('24px'); wrapText(ctx, L('Written by the family. Not a medical record. Scan the QR for the full card.','परिवार ने लिखा। मेडिकल रिकॉर्ड नहीं। पूरे कार्ड के लिए QR स्कैन करें।'), 80, Math.max(y, 1300), 560, 32);
+  drawQR(ctx, c, W - 440, 990, 380);
+  savePng(cv, 'tera-sathi-medical-id-' + safeName(c) + '.png'); toast(L('Medical ID saved as a picture.','मेडिकल ID तस्वीर के रूप में सहेजी गई।')); };
+A.shareText = async id => { const c = S.cards.find(x => x.id === id); if (!c) return; const text = qrText(c);
+  try { if (navigator.share) { await navigator.share({ title: L('Medical ID','मेडिकल ID'), text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  A.openUrl(waLink('', text)); };
 SCREENS.card = () => {
   const sc = UI.showCard && S.cards.find(c => c.id === UI.showCard);
   return `${head(L('Emergency cards','आपातकालीन कार्ड'), L('What an ambulance or hospital needs to know, written by you. Kept on this phone only.','एम्बुलेंस या अस्पताल को जो जानना ज़रूरी है, आपके शब्दों में। सिर्फ़ इसी फ़ोन पर।'))}
   <div class="row wrap no-print" style="margin-bottom:14px">${!myCard() ? `<button class="btn primary" onclick="A.newCard(true)">${ic('plus')} ${L('My own card','मेरा अपना कार्ड')}</button>` : ''}<button class="btn ${myCard()?'primary':'outline'}" onclick="A.newCard(false)">${ic('plus')} ${L('Card for a family member','परिवार के सदस्य का कार्ड')}</button><label class="btn outline" style="cursor:pointer">${ic('download')} ${L('Import a card','कार्ड लाएँ')}<input type="file" accept="application/json,.json" style="display:none" onchange="A.importCard(this)"></label><button class="btn ghost" onclick="go('#/lockscreen')">${ic('shield')} ${L('Show it without unlocking','बिना अनलॉक किए दिखाएँ')}</button></div>
   ${S.cards.length ? `<div class="stack">${S.cards.map(c => `<div class="stack s print-card"><div class="idcard"><div class="grp">${esc(c.group || '?')}</div><div class="lbl">${esc(c.self ? L('Me','मैं') : (c.who || L('Family','परिवार')))}</div><h2 style="color:#fff;margin:2px 0 12px">${esc(c.name)}</h2>
      <div class="grid-2m" style="gap:10px">${[['dob','Born','जन्म'],['allergies','Allergies','एलर्जी'],['conditions','Conditions','बीमारियाँ'],['callName','Call','फ़ोन करें']].map(([k,en,hi]) => `<div><div class="lbl">${L(en,hi)}</div><div class="val">${esc((k==='callName' ? [c.callName, c.callPhone].filter(Boolean).join(' · ') : c[k]) || '—')}</div></div>`).join('')}</div></div>
-    <div class="row wrap no-print"><button class="btn danger sm" onclick="A.show('${c.id}')">${ic('card')} ${L('Show to the ambulance','एम्बुलेंस को दिखाएँ')}</button><a class="btn outline sm" href="${waLink('', cardText(c))}" target="_blank" rel="noopener">${ic('chat')} WhatsApp</a><button class="btn outline sm" onclick="A.exportCard('${c.id}')">${ic('upload')} ${L('Send to another phone','दूसरे फ़ोन पर भेजें')}</button><button class="btn outline sm" onclick="A.editCard('${c.id}')">${ic('edit')} ${L('Edit','बदलें')}</button><button class="btn ghost sm" onclick="window.print()">${ic('print')} ${L('Print','प्रिंट')}</button><button class="btn ghost sm" aria-label="${L('Delete','हटाएँ')} ${esc(c.name)}" onclick="A.deleteCard('${c.id}')">${ic('trash')}</button></div></div>`).join('')}</div>`
+    ${(r => `<div class="card tight no-print"><div class="row between"><b class="small">${fill(L('Ready for an emergency: {d} of {t}','आपातकाल के लिए तैयार: {t} में से {d}'), { d: r.done, t: r.total })}</b>${r.missing.length ? `<button class="btn ghost sm" onclick="A.editCard('${c.id}')">${ic('plus')} ${L('Add','जोड़ें')}</button>` : `<span class="badge b-green">${ic('check')}${L('Complete','पूरा')}</span>`}</div><div class="progress" style="margin-top:8px"><i style="width:${r.done / r.total * 100}%;background:${r.done === r.total ? 'var(--green)' : 'var(--primary)'}"></i></div>${r.missing.length ? `<p class="tiny muted" style="margin-top:6px">${L('Missing','बाक़ी')}: ${r.missing.map(m => L(m[1], m[2])).join(', ')}</p>` : ''}</div>`)(readiness(c))}
+    <div class="row wrap no-print"><button class="btn danger sm" onclick="A.show('${c.id}')">${ic('card')} ${L('Show to the ambulance','एम्बुलेंस को दिखाएँ')}</button><button class="btn primary sm" onclick="A.qr('${c.id}')">${ic('qr')} ${L('QR code','QR कोड')}</button><button class="btn outline sm" onclick="A.medId('${c.id}')">${ic('card')} ${L('Medical ID','मेडिकल ID')}</button><a class="btn outline sm" href="${waLink('', cardText(c))}" target="_blank" rel="noopener">${ic('chat')} WhatsApp</a><button class="btn outline sm" onclick="A.exportCard('${c.id}')">${ic('upload')} ${L('Send to another phone','दूसरे फ़ोन पर भेजें')}</button><button class="btn outline sm" onclick="A.editCard('${c.id}')">${ic('edit')} ${L('Edit','बदलें')}</button><button class="btn ghost sm" onclick="window.print()">${ic('print')} ${L('Print','प्रिंट')}</button><button class="btn ghost sm" aria-label="${L('Delete','हटाएँ')} ${esc(c.name)}" onclick="A.deleteCard('${c.id}')">${ic('trash')}</button></div></div>`).join('')}</div>`
    : `<div class="card"><div class="empty"><div class="ico teal">${ic('card')}</div><h3>${L('No card yet','अभी कोई कार्ड नहीं')}</h3><p class="small">${L('Make one for yourself first, then for your parents.','पहले अपने लिए बनाएँ, फिर माता-पिता के लिए।')}</p></div></div>`}
   <p class="tiny muted" style="margin-top:12px">${L('Only what you write. Not checked by a doctor. WhatsApp opens with the card ready; the app sends nothing itself.','सिर्फ़ जो आप लिखें। डॉक्टर ने नहीं जाँचा। व्हाट्सऐप कार्ड के साथ खुलता है; ऐप खुद कुछ नहीं भेजता।')}</p>
   ${sc ? `<div class="full-dark" role="dialog" aria-label="${L('Emergency card','आपातकालीन कार्ड')}"><div class="row between"><span class="eyebrow" style="color:#ff9aa3">${L('Emergency card · written by the family · not checked by a doctor','आपातकालीन कार्ड · परिवार ने लिखा · डॉक्टर ने नहीं जाँचा')}</span><button class="x" style="background:#1d302a;color:#fff" aria-label="${L('Close','बंद करें')}" onclick="UI.showCard=null;render()">${ic('x')}</button></div>
     <h1 style="font-size:2.2em;margin:14px 0 4px">${esc(sc.name)}</h1><p style="opacity:.8">${sc.dob ? L('Born','जन्म') + ' ' + esc(sc.dob) + ' · ' : ''}${L('Blood group','ब्लड ग्रुप')}: ${esc(sc.group || L('not known','पता नहीं'))}</p>
     <div class="stack" style="margin-top:20px;font-size:1.15em">${CARD_FIELDS.slice(3).filter(([k]) => sc[k]).map(([k,en,hi]) => `<div><div class="tiny" style="opacity:.6;text-transform:uppercase;letter-spacing:.08em;font-weight:700">${L(en,hi)}</div><div style="font-weight:700">${esc(sc[k])}</div></div>`).join('')}</div>
-    <div class="row wrap" style="margin-top:22px">${callBtn('108','108','danger lg')}${callBtn('112','112','danger lg')}${sc.callPhone ? callBtn(sc.callPhone, sc.callName || L('Family','परिवार'), 'outline lg') : ''}</div></div>` : ''}`;
+    ${mobilityText(sc) ? `<div style="margin-top:14px;font-size:1.15em"><div class="tiny" style="opacity:.6;text-transform:uppercase;letter-spacing:.08em;font-weight:700">${L('Mobility','चलना-फिरना')}</div><div style="font-weight:700">${esc(mobilityText(sc))}</div></div>` : ''}
+    <div class="row wrap" style="margin-top:22px">${callBtn('108','108','danger lg')}${callBtn('112','112','danger lg')}${sc.callPhone ? callBtn(sc.callPhone, sc.callName || L('Family','परिवार'), 'outline lg') : ''}</div>
+    <div class="row wrap" style="margin-top:20px;gap:14px;align-items:center"><div class="qr-box" style="width:min(230px,62vw);padding:8px;margin:0">${qrSvg(sc)}</div><p class="small" style="opacity:.8;max-width:260px">${L('Scan with any phone camera to read this card. No internet needed.','यह कार्ड पढ़ने के लिए किसी भी फ़ोन कैमरे से स्कैन करें। इंटरनेट नहीं चाहिए।')}</p></div></div>` : ''}`;
 };
 SCREENS['card-edit'] = () => {
   const c = UI.editCard; if (!c) { setTimeout(() => go('#/card'), 0); return ''; }
@@ -264,7 +354,11 @@ SCREENS['card-edit'] = () => {
   <form class="card stack" onsubmit="event.preventDefault();return A.saveCard(this)">
    ${c.self ? '' : `<div class="field"><label for="f-who">${L('Who is this? (e.g. Mother)','यह कौन है? (जैसे माँ)')}</label><input class="input" id="f-who" name="who" maxlength="40" value="${esc(c.who)}"></div>`}
    ${CARD_FIELDS.filter(f => ESSENTIAL.includes(f[0])).map(cardField(c)).join('')}
-   <details class="card soft flat" ${CARD_FIELDS.some(([k]) => !ESSENTIAL.includes(k) && c[k]) ? 'open' : ''}><summary style="cursor:pointer;font-weight:700;color:var(--primary)">${L('More details — date of birth, medicines, doctor, hospital, insurance','और जानकारी — जन्म तिथि, दवाइयाँ, डॉक्टर, अस्पताल, बीमा')}</summary><div class="stack" style="margin-top:12px">${CARD_FIELDS.filter(f => !ESSENTIAL.includes(f[0])).map(cardField(c)).join('')}</div></details>
+   <details class="card soft flat" ${PICKUP.some(k => c[k]) || (c.mobility || []).length ? 'open' : ''}><summary style="cursor:pointer;font-weight:700;color:var(--primary)">${L('For the ambulance crew — floor, getting in, mobility, someone nearby','एम्बुलेंस टीम के लिए — मंज़िल, अंदर कैसे आएँ, चलना-फिरना, पास में कोई')}</summary><div class="stack" style="margin-top:12px">
+     <div class="field"><span class="label">${L('Mobility and care needs','चलना-फिरना और देखभाल')}</span><div class="chips">${MOBILITY.map(([k,en,hi]) => `<label class="chip" style="cursor:pointer"><input type="checkbox" name="mob" value="${k}" ${(c.mobility || []).includes(k) ? 'checked' : ''} style="accent-color:var(--primary)"> ${L(en,hi)}</label>`).join('')}</div></div>
+     ${CARD_FIELDS.filter(f => PICKUP.includes(f[0])).map(cardField(c)).join('')}</div></details>
+   <details class="card soft flat" ${CARD_FIELDS.some(([k]) => !ESSENTIAL.includes(k) && !PICKUP.includes(k) && c[k]) ? 'open' : ''}><summary style="cursor:pointer;font-weight:700;color:var(--primary)">${L('More details — date of birth, medicines, doctor, hospital, insurance','और जानकारी — जन्म तिथि, दवाइयाँ, डॉक्टर, अस्पताल, बीमा')}</summary><div class="stack" style="margin-top:12px">${CARD_FIELDS.filter(f => !ESSENTIAL.includes(f[0]) && !PICKUP.includes(f[0])).map(cardField(c)).join('')}</div></details>
+   <details class="card soft flat"><summary style="cursor:pointer;font-weight:700;color:var(--primary)">${L('What the QR code and Medical ID show','QR कोड और मेडिकल ID में क्या दिखे')}</summary><div class="stack s" style="margin-top:12px">${SHOWN.map(([k,en,hi,d]) => `<label class="check"><input type="checkbox" name="show" value="${k}" ${(c.shown ? c.shown[k] : d) ? 'checked' : ''}> ${L(en,hi)}</label>`).join('')}<p class="tiny muted">${L('Anyone who scans the QR can read what is ticked here.','जो भी QR स्कैन करे, वह यहाँ चुनी गई बातें पढ़ सकता है।')}</p></div></details>
    <div class="row"><button type="button" class="btn outline lg" onclick="UI.editCard=null;go('#/card')">${L('Cancel','रद्द करें')}</button><button class="btn primary lg" style="flex:1">${L('Save','सहेजें')}</button></div></form>`;
 };
 const ESSENTIAL = ['name','group','phone','address','landmark','conditions','allergies','callName','callPhone'];
@@ -376,6 +470,53 @@ SCREENS.checkin = () => { const c = S.checkin; const done = c.last === today(); 
   <div class="callout warn" style="margin-top:14px">${ic('alert')}<div>${L('Not feeling well? Do not just tap OK — call your family, or 108.','तबीयत ठीक नहीं? सिर्फ़ ठीक न दबाएँ — परिवार को या 108 पर फ़ोन करें।')}</div></div>`; };
 A.checkTo = (id, on) => { const s = new Set(S.checkin.to); on ? s.add(id) : s.delete(id); S.checkin.to = [...s]; save(); };
 
+// ───── alert my people (V7 "Alert my contacts"): 5 seconds to cancel, then the phone's own
+// messages app opens with every person and the message filled in. The app sends nothing itself.
+A.openUrl = u => { location.href = u; };
+const smsLink = (nums, body) => /iPhone|iPad|iPod/.test(navigator.userAgent) ? `sms:/open?addresses=${nums.join(',')}&body=${encodeURIComponent(body)}` : `sms:${nums.join(',')}?body=${encodeURIComponent(body)}`;
+const alertPeople = () => S.people.slice().sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0));
+function alertMessage(test){
+  const me = myCard(); const name = (me && me.name) || L('me','मैं');
+  const parts = [test ? L('TEST — no emergency. ','टेस्ट — कोई आपातकाल नहीं। ') : '', fill(L('EMERGENCY from {n} (sent with Tera Sathi). I need help.','{n} की ओर से आपातकाल (तेरा साथी से भेजा)। मुझे मदद चाहिए।'), { n: name })];
+  if (UI.alert && UI.alert.loc) parts.push(fill(L(' My location: {u}','मेरी लोकेशन: {u}'), { u: UI.alert.loc }));
+  if (S.alert.medical && me) { const bits = [me.group ? L('Blood group','ब्लड ग्रुप') + ' ' + me.group : '', me.allergies ? L('Allergies','एलर्जी') + ': ' + me.allergies : ''].filter(Boolean); if (bits.length) parts.push(' ' + bits.join('. ') + '.'); }
+  parts.push(L(' Please call me, or call 112.',' कृपया मुझे फ़ोन करें, या 112 पर फ़ोन करें।'));
+  return parts.join('').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+}
+const nums = list => list.map(p => '+' + waNum(p.phone));
+function alertSheet(){ const a = UI.alert; return `<div class="sheet-head"><h2>${L('Alerting your people','आपके लोगों को सूचना')}</h2></div>
+  <div style="text-align:center"><div class="streak" style="font-size:4em;color:var(--red)">${a.left}</div><p class="muted">${L('Your messages app opens in a moment with the message ready.','कुछ ही पल में आपका मैसेज ऐप संदेश के साथ खुलेगा।')}</p></div>
+  <p class="small" style="margin-top:10px"><b>${L('To','किसे')}:</b> ${alertPeople().map(p => esc(p.name)).join(', ')}</p>
+  <div class="script" style="margin-top:8px">${esc(alertMessage(false))}</div>
+  <button class="btn outline lg block" style="margin-top:14px" onclick="A.alertCancel()">${ic('x')} ${L('Cancel — do not send','रद्द करें — न भेजें')}</button>`; }
+A.alertStart = () => {
+  if (!S.people.length) { toast(L('Add your people first.','पहले अपने लोग जोड़ें।')); go('#/people'); return; }
+  clearInterval(UI.alertTimer); UI.alert = { left: 5, loc: null };
+  if (S.alert.location && navigator.geolocation) navigator.geolocation.getCurrentPosition(p => { if (UI.alert) { UI.alert.loc = `https://maps.google.com/?q=${p.coords.latitude.toFixed(5)},${p.coords.longitude.toFixed(5)}`; UI.sheet = alertSheet(); render(); } }, () => {}, { enableHighAccuracy:true, timeout:5000, maximumAge:60000 });
+  UI.sheet = alertSheet(); render();
+  UI.alertTimer = setInterval(() => { if (!UI.alert) return clearInterval(UI.alertTimer); UI.alert.left--; if (UI.alert.left <= 0) { clearInterval(UI.alertTimer); A.alertSend(); } else { UI.sheet = alertSheet(); render(); } }, 1000);
+};
+A.alertCancel = () => { clearInterval(UI.alertTimer); UI.alert = null; UI.sheet = null; render(); toast(L('Cancelled. Nothing was sent.','रद्द किया। कुछ नहीं भेजा गया।')); };
+A.alertSend = () => { const body = alertMessage(false); const list = alertPeople(); UI.alert = null;
+  UI.sheet = `<div class="sheet-head"><h2>${L('Press Send in your messages app','अपने मैसेज ऐप में भेजें दबाएँ')}</h2><button class="x" aria-label="${L('Close','बंद करें')}" onclick="A.close()">${ic('x')}</button></div>
+   <p class="small muted">${L('The message is ready for everyone. If it did not open, send it on WhatsApp instead:','संदेश सबके लिए तैयार है। अगर नहीं खुला, तो व्हाट्सऐप पर भेजें:')}</p>
+   <div class="stack s" style="margin-top:10px">${list.map(p => `<a class="btn outline block" href="${waLink(p.phone, body)}" target="_blank" rel="noopener">${ic('chat')} ${esc(p.name)}</a>`).join('')}</div>
+   <div style="margin-top:12px">${callBtn('112', L('Call 112','112 पर फ़ोन'), 'danger lg block')}</div>`;
+  render(); A.openUrl(smsLink(nums(list), body)); };
+A.alertTest = () => { const p = alertPeople()[0]; if (!p) { toast(L('Add your people first.','पहले अपने लोग जोड़ें।')); return; } UI.alert = null; A.openUrl(smsLink(nums([p]), alertMessage(true))); toast(fill(L('Test message ready for {n}. It never calls 112.','{n} के लिए टेस्ट संदेश तैयार। यह कभी 112 नहीं मिलाता।'), { n: p.name })); };
+
+// ───── first contact, right after the welcome (V7 sign-up step 5) ─────
+A.firstContact = form => { const fd = new FormData(form); const p = { id: uid(), name: String(fd.get('name') || '').trim().slice(0, 60), phone: String(fd.get('phone') || '').trim().slice(0, 20), rel: String(fd.get('rel') || '').trim().slice(0, 30), area: '', fav: true };
+  if (!p.name || !phoneOk(p.phone)) { toast(L('Write a name and a full phone number.','नाम और पूरा फ़ोन नंबर लिखें।')); return false; }
+  S.people.forEach(x => x.fav = false); S.people.push(p); save(); toast(L('Saved on this phone.','इस फ़ोन पर सहेजा गया।')); go('#/home'); return false; };
+SCREENS['first-contact'] = () => `${head(L('Who should we call first?','सबसे पहले किसे फ़ोन करें?'), L('This person is the big "call" button, gets your "I\'m OK", and your alert in an emergency. They are not told anything now.','यह व्यक्ति बड़ा "फ़ोन" बटन बनेगा, आपका "मैं ठीक हूँ" पाएगा, और आपातकाल में आपकी सूचना। उन्हें अभी कुछ नहीं बताया जाता।'), false)}
+  <form class="card stack" onsubmit="event.preventDefault();return A.firstContact(this)">
+   <div class="field"><label for="fc-name">${L('Name','नाम')}</label><input class="input" id="fc-name" name="name" maxlength="60" required></div>
+   <div class="field"><label for="fc-phone">${L('Mobile number','मोबाइल नंबर')}</label><input class="input" id="fc-phone" name="phone" inputmode="tel" maxlength="20" required></div>
+   <div class="field"><span class="label">${L('Who are they?','वे कौन हैं?')}</span><div class="chips">${[['Parent','माता-पिता'],['Son or daughter','बेटा या बेटी'],['Spouse','पति / पत्नी'],['Brother or sister','भाई या बहन'],['Friend','दोस्त'],['Neighbour','पड़ोसी']].map(([en,hi], i) => `<label class="chip" style="cursor:pointer"><input type="radio" name="rel" value="${en}" ${i===0?'checked':''} style="accent-color:var(--primary)"> ${L(en,hi)}</label>`).join('')}</div></div>
+   <button class="btn primary lg block">${L('Save and continue','सहेजें और आगे बढ़ें')}</button>
+   <button type="button" class="btn ghost" onclick="go('#/home')">${L('Skip for now','अभी छोड़ें')}</button></form>`;
+
 // ───── the card on the lock screen ─────
 A.copyCard = () => { const c = myCard() || S.cards[0]; if (!c) return; const text = cardText(c);
   const done = () => toast(L('Copied. Now paste it in the phone\'s emergency information.','कॉपी हो गया। अब फ़ोन की आपातकालीन जानकारी में पेस्ट करें।'));
@@ -428,6 +569,11 @@ A.personSheet = id => { UI.editPerson = id || null; const p = S.people.find(x =>
 A.deletePerson = id => { if (!confirm(L('Remove this person from this phone?','इस व्यक्ति को इस फ़ोन से हटाएँ?'))) return; S.people = S.people.filter(p => p.id !== id); S.checkin.to = S.checkin.to.filter(x => x !== id); save(); render(); };
 SCREENS.people = () => `${head(L('My people','मेरे लोग'), L('The people you would call. Kept on this phone only.','वे लोग जिन्हें आप फ़ोन करेंगे। सिर्फ़ इसी फ़ोन पर।'))}
   <button class="btn primary" style="margin-bottom:14px" onclick="A.personSheet()">${ic('plus')} ${L('Add a person','व्यक्ति जोड़ें')}</button>
+  ${S.people.length ? `<div class="card" style="margin-bottom:14px"><h3>${L('When you tap "Alert my people"','जब आप "मेरे लोगों को सूचना दें" दबाएँ')}</h3><p class="small muted" style="margin:4px 0 10px">${L('You get 5 seconds to cancel. Then your messages app opens with the message for everyone — you press Send.','रद्द करने के लिए 5 सेकंड मिलते हैं। फिर आपका मैसेज ऐप सबके लिए संदेश के साथ खुलता है — भेजें आप दबाते हैं।')}</p>
+   <label class="check"><input type="checkbox" ${S.alert.location ? 'checked' : ''} onchange="S.alert.location=this.checked;save()"> ${L('Include my location','मेरी लोकेशन जोड़ें')}</label>
+   <label class="check" style="margin-top:6px"><input type="checkbox" ${S.alert.medical ? 'checked' : ''} onchange="S.alert.medical=this.checked;save();render()"> ${L('Include my blood group and allergies (off by default: SMS is not private)','मेरा ब्लड ग्रुप और एलर्जी जोड़ें (आमतौर पर बंद: SMS निजी नहीं होता)')}</label>
+   <div class="script" style="margin-top:10px">${esc(alertMessage(false))}</div>
+   <button class="btn outline sm" style="margin-top:10px" onclick="A.alertTest()">${ic('chat')} ${fill(L('Send a test to {n}','{n} को टेस्ट भेजें'), { n: alertPeople()[0].name })}</button></div>` : ''}
   ${S.people.length ? `<div class="card"><div class="list">${S.people.map(p => `<div class="li"><span class="avatar">${esc(p.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span><div class="grow"><div class="t">${esc(p.name)}${p.fav ? ` <span class="badge b-teal">${ic('star')}${L('First to call','सबसे पहले')}</span>` : ''}</div><div class="s">${esc([p.rel, p.area, p.phone].filter(Boolean).join(' · '))}</div></div>
     <a class="icon-btn" href="${tel(p.phone)}" aria-label="${fill(L('Call {n}','{n} को फ़ोन करें'), { n: p.name })}">${ic('phone')}</a><a class="icon-btn" href="${waLink(p.phone, '')}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(p.name)}">${ic('chat')}</a><button class="icon-btn" aria-label="${L('Edit','बदलें')} ${esc(p.name)}" onclick="A.personSheet('${p.id}')">${ic('edit')}</button><button class="icon-btn" aria-label="${L('Delete','हटाएँ')} ${esc(p.name)}" onclick="A.deletePerson('${p.id}')">${ic('trash')}</button></div>`).join('')}</div></div>`
   : `<div class="card"><div class="empty"><div class="ico teal">${ic('users')}</div><h3>${L('Nobody yet','अभी कोई नहीं')}</h3><p class="small">${L('Add family, a neighbour and your doctor. They are used for calls, "I\'m OK" and sharing your location.','परिवार, पड़ोसी और डॉक्टर को जोड़ें। फ़ोन, "मैं ठीक हूँ" और लोकेशन भेजने के लिए।')}</p></div></div>`}`;
