@@ -617,3 +617,16 @@ body{letter-spacing:-.005em}
 .mid-qr{width:110px;align-self:flex-end;margin:0 12px 12px}
 .mid-qr svg{width:100%;height:auto;display:block}
 @media (prefers-reduced-motion:reduce){.mid-inner{transition:none}}
+
+/* V7 health screens: doses, week strip, appointment date chip */
+.li.dose.late{background:#FFFBF2;border-radius:12px}
+.li.dose.taken{opacity:.85}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center}
+.week .wd{display:flex;flex-direction:column;gap:4px;align-items:center}
+.week .wd b{display:block;width:100%;padding:6px 0;border-radius:9px;font-size:.82em}
+.week .wd.now b{outline:2px solid var(--primary)}
+.date-chip{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:48px;padding:6px 4px;border-radius:12px;background:var(--primary-soft,#DCEBFA);color:var(--heading)}
+.date-chip b{font-size:1.2em;line-height:1}.date-chip span{font-size:.72em;text-transform:uppercase;letter-spacing:.04em}
+[data-theme="dark"] .li.dose.late{background:rgba(214,148,43,.14)}
+[data-theme="dark"] .date-chip{background:rgba(23,105,170,.3);color:#fff}
+[data-theme="dark"] .li.dose.late .tiny{color:#F2C46D!important}

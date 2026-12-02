@@ -1,11 +1,11 @@
 // Tera Sathi v1p — soft-launch app. Everything stays on this phone: no server,
-// no account, no analytics, no outside requests. Every sentence has English and Hindi.
+// no account, no analytics, no background network requests. User-confirmed links may open other apps.
 'use strict';
 const KEY = 'terasathi_v1p';
-const VERSION = 'v1p-2026-12-01';
+const VERSION = 'v1p-2026-12-01-portal';
 
 // ───── state (device only) ─────
-const fresh = () => ({ lang:'', simple:false, text:'normal', theme:'light', cards:[], people:[], checkin:{ to:[], time:'09:00', last:'', streak:0, msg:'' }, fraud:{}, fraudNotes:{ complaint:'', bank:'' }, alert:{ location:true, medical:false }, started:false });
+const fresh = () => ({ lang:'', simple:false, text:'normal', theme:'light', cards:[], people:[], checkin:{ to:[], time:'09:00', last:'', streak:0, msg:'' }, fraud:{}, fraudNotes:{ complaint:'', bank:'' }, alert:{ location:true, medical:false }, medicines:[], doses:{}, readings:[], records:[], appointments:[], bloodRequests:[], activity:[], lastBackup:'', started:false });
 // Mobility and care needs (V7 "Mobility and care needs") and what the QR / Medical ID may show.
 const MOBILITY = [['stick','Walks with a stick','छड़ी के सहारे चलते हैं'],['wheelchair','Uses a wheelchair','व्हीलचेयर इस्तेमाल करते हैं'],['bedridden','Bedridden','बिस्तर पर हैं'],['oxygen','Needs oxygen','ऑक्सीजन चाहिए'],['hearing','Hard of hearing','कम सुनाई देता है'],['memory','Memory problems','याददाश्त की समस्या']];
 const SHOWN = [['dob','Date of birth','जन्म तिथि',true],['group','Blood group','ब्लड ग्रुप',true],['allergies','Allergies','एलर्जी',true],['conditions','Illnesses','बीमारियाँ',true],['meds','Medicines','दवाइयाँ',true],['contacts','Who to call','किसे फ़ोन करें',true],['address','Home address and getting in','घर का पता और अंदर कैसे आएँ',false],['insurance','Insurance','बीमा',false]];
@@ -22,7 +22,7 @@ function cleanState(d){
   let selfSeen = false;
   f.cards = (Array.isArray(d.cards) ? d.cards : []).filter(obj).slice(0, 6).map(c => { const o = { id: okId(c.id), self: c.self === true && !selfSeen, who: str(c.who, 40) }; if (o.self) selfSeen = true; CK.forEach(k => { o[k] = str(c[k], 300); }); o.mobility = (Array.isArray(c.mobility) ? c.mobility : []).filter(m => MOBK.includes(m)); o.shown = {}; Object.keys(SHOWD).forEach(k => { o.shown[k] = obj(c.shown) && typeof c.shown[k] === 'boolean' ? c.shown[k] : SHOWD[k]; }); if (!['A+','A-','B+','B-','AB+','AB-','O+','O-'].includes(o.group)) o.group = ''; return o; }).filter(c => c.name);
   let favSeen = false;
-  f.people = (Array.isArray(d.people) ? d.people : []).filter(obj).slice(0, 50).map(x => { const o = { id: okId(x.id), name: str(x.name, 60), phone: str(x.phone, 20), rel: str(x.rel, 30), area: str(x.area, 60), fav: x.fav === true && !favSeen }; if (o.fav) favSeen = true; return o; }).filter(x => x.name && x.phone);
+  f.people = (Array.isArray(d.people) ? d.people : []).filter(obj).slice(0, 50).map(x => { const o = { id: okId(x.id), name: str(x.name, 60), phone: str(x.phone, 20), rel: str(x.rel, 30), area: str(x.area, 60), fav: x.fav === true && !favSeen, alert: x.alert !== false }; if (o.fav) favSeen = true; return o; }).filter(x => x.name && x.phone);
   const ci = obj(d.checkin) ? d.checkin : {}; const pids = new Set(f.people.map(x => x.id));
   f.checkin = { to: (Array.isArray(ci.to) ? ci.to : []).filter(x => typeof x === 'string' && pids.has(x)), time: /^\d\d:\d\d$/.test(ci.time) ? ci.time : '09:00', last: /^\d{4}-\d\d-\d\d$/.test(ci.last) ? ci.last : '', streak: Number.isInteger(ci.streak) && ci.streak >= 0 && ci.streak < 100000 ? ci.streak : 0, msg: str(ci.msg, 160) };
   f.fraud = {}; if (obj(d.fraud)) ['call','bank','report','keep','stop','change','police'].forEach(k => { if (d.fraud[k] === true) f.fraud[k] = true; });
@@ -30,6 +30,21 @@ function cleanState(d){
   f.lang = ['en','hi'].includes(d.lang) ? d.lang : ''; f.simple = d.simple === true; f.text = ['normal','large','xl'].includes(d.text) ? d.text : 'normal';
   f.theme = d.theme === 'dark' ? 'dark' : 'light'; f.started = d.started === true;
   const al = obj(d.alert) ? d.alert : {}; f.alert = { location: al.location !== false, medical: al.medical === true };
+  const arr = (v, max) => (Array.isArray(v) ? v : []).filter(obj).slice(-max);
+  const HM = /^([01]\d|2[0-3]):[0-5]\d$/, DAY = /^\d{4}-\d\d-\d\d$/;
+  const timesOf = v => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s,;]+/) : []).map(t => String(t).trim().replace(/^(\d):/, '0$1:')).filter(t => HM.test(t));
+  f.medicines = arr(d.medicines,50).map(x=>{ const times = [...new Set(timesOf(x.times))].sort().slice(0, 6); const left = Number.isInteger(x.left) && x.left >= 0 && x.left < 100000 ? x.left : null;
+    return { id:okId(x.id), name:str(x.name,80), dose:str(x.dose,80), times, prn: x.prn === true || !times.length, forWhom:str(x.forWhom,50), left, note:str(x.note,120) }; }).filter(x=>x.name);
+  const mids = new Set(f.medicines.map(m => m.id)); f.doses = {};
+  if (obj(d.doses)) Object.keys(d.doses).filter(k => DAY.test(k)).sort().slice(-14).forEach(day => { const v = d.doses[day]; if (!obj(v)) return; const o = {};
+    Object.keys(v).forEach(k => { const [mid, t] = k.split('@'); if (mids.has(mid) && HM.test(t || '') && (v[k] === 't' || v[k] === 's')) o[k] = v[k]; }); f.doses[day] = o; });
+  f.readings = arr(d.readings,300).map(x=>{ const kind = ['bp','sugar','weight'].includes(x.kind) ? x.kind : ''; const a = Number(x.a), b = Number(x.b);
+    return { id:okId(x.id), kind, a: Number.isFinite(a) ? a : NaN, b: kind === 'bp' && Number.isFinite(b) ? b : null, when: kind === 'sugar' && ['fasting','after','random'].includes(x.when) ? x.when : '', at: str(x.at, 32), forWhom: str(x.forWhom, 50) }; }).filter(x => x.kind && Number.isFinite(x.a) && !isNaN(Date.parse(x.at)) && (x.kind !== 'bp' || Number.isFinite(x.b)));
+  let fileBudget=1200000; f.records = arr(d.records,8).map(x=>{let data=typeof x.data==='string'&&/^data:(application\/pdf|image\/(jpeg|png));base64,/.test(x.data)&&x.data.length<=250000&&x.data.length<=fileBudget?x.data:'';fileBudget-=data.length;return{id:okId(x.id),name:str(x.name,80),date:/^\d{4}-\d\d-\d\d$/.test(x.date)?x.date:'',forWhom:str(x.forWhom,50),notes:str(x.notes,500),fileName:str(x.fileName,100),mime:['application/pdf','image/jpeg','image/png'].includes(x.mime)?x.mime:'',data,added:/^\d{4}-\d\d-\d\d$/.test(x.added)?x.added:''}}).filter(x=>x.name&&x.data);
+  f.appointments=arr(d.appointments,100).map(x=>({id:okId(x.id),title:str(x.title,80),where:str(x.where,100),date:/^\d{4}-\d\d-\d\d$/.test(x.date)?x.date:'',time:/^\d\d:\d\d$/.test(x.time)?x.time:'09:00',forWhom:str(x.forWhom,50),notes:str(x.notes,300),remind:['2h','1d','2d','none'].includes(x.remind)?x.remind:'1d'})).filter(x=>x.title&&x.date);
+  f.bloodRequests=arr(d.bloodRequests,20).map(x=>({id:okId(x.id),group:['A+','A-','B+','B-','AB+','AB-','O+','O-'].includes(x.group)?x.group:'',component:str(x.component,40),units:Number.isInteger(x.units)&&x.units>=1&&x.units<=20?x.units:1,area:str(x.area,100),urgency:['Planned','Within hours','Right now'].includes(x.urgency)?x.urgency:'Planned',neededBy:/^\d{4}-\d\d-\d\d$/.test(x.neededBy)?x.neededBy:'',created:str(x.created,32)})).filter(x=>x.area);
+  f.activity=arr(d.activity,100).map(x=>({id:okId(x.id),at:str(x.at,32),en:str(x.en||x.title,120),hi:str(x.hi||x.title,120),detail:str(x.detail,160)})).filter(x=>x.en);
+  f.lastBackup = typeof d.lastBackup === 'string' && !isNaN(Date.parse(d.lastBackup)) ? d.lastBackup.slice(0, 32) : '';
   return f;
 }
 let S = (() => { try { return cleanState(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return fresh(); } })();
@@ -87,7 +102,11 @@ const phoneOk = p => { const n = waNum(p); return /^91[1-9]\d{9}$/.test(n) || (/
 const waLink = (phone, text) => `https://wa.me/${phone ? waNum(phone) : ''}?text=${encodeURIComponent(text)}`;
 const tel = n => 'tel:' + String(n).replace(/[^\d+]/g, '');
 const callBtn = (n, label, cls='primary') => `<a class="btn ${cls}" href="${tel(n)}">${ic('phone')} ${esc(label)}</a>`;
-const today = () => new Date().toISOString().slice(0, 10);
+const dayOf = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const today = () => dayOf(new Date());
+const dayAdd = n => { const d = new Date(); d.setDate(d.getDate() + n); return dayOf(d); };
+// A short local history (V7 Activity): kept in both languages so it follows the language switch.
+const logAct = (en, hi, detail = '') => { S.activity.unshift({ id: uid(), at: new Date().toISOString(), en: String(en).slice(0, 120), hi: String(hi).slice(0, 120), detail: String(detail).slice(0, 160) }); S.activity = S.activity.slice(0, 100); };
 const myCard = () => S.cards.find(c => c.self) || null;
 function toast(msg){ const id = uid(); UI.toast.push({ id, msg }); drawToasts(); setTimeout(() => { UI.toast = UI.toast.filter(x => x.id !== id); drawToasts(); }, 3500); }
 function drawToasts(){ const el = document.getElementById('toasts'); if (el) el.innerHTML = UI.toast.map(x => `<div class="toast" role="status">${esc(x.msg)}</div>`).join(''); }
@@ -117,8 +136,8 @@ const NAV = [
 const SCREENS = {};
 function shell(id, inner){
   const navBtn = ([k,i,en,hi]) => `<button class="nav-item" ${id===k?'aria-current="page"':''} onclick="go('#/${k}')">${ic(i)}<span>${L(en,hi)}</span></button>`;
-  const grp = (en, hi, keys) => `${en ? `<div class="group">${L(en,hi)}</div>` : ''}${keys.map(k => navBtn(NAV.find(n => n[0] === k))).join('')}`;
-  const nav = grp('', '', ['home']) + grp('Be ready', 'तैयार रहें', ['card','lockscreen','people','checkin','parent']) + grp('Help now', 'अभी मदद', ['emergency','away','numbers','fraud','location']) + grp('Account', 'खाता', ['settings']);
+  const grp = (en, hi, keys) => `${en ? `<div class="group">${L(en,hi)}</div>` : ''}${keys.map(k => NAV.find(n => n[0] === k)).filter(Boolean).map(navBtn).join('')}`;
+  const nav = grp('', '', ['home']) + grp('Be ready', 'तैयार रहें', ['card','qr','lockscreen','people','checkin','parent']) + grp('Help now', 'अभी मदद', ['emergency','away','numbers','fraud','location','findcare','blood']) + grp('My health', 'मेरी सेहत', ['health','medicines','readings','records','appointments']) + grp('Family & account', 'परिवार और खाता', ['family','activity','settings']);
   const bottom = [['emergency','alert','SOS','SOS'],['home','home','Home','होम'],['card','card','Card','कार्ड'],['numbers','list','Numbers','नंबर'],['more','menu','More','और']];
   return `<div class="app"><a class="skip" href="#content" onclick="event.preventDefault();document.getElementById('content').focus()">${L('Skip to content','सीधे सामग्री पर जाएँ')}</a>
   <nav class="side no-print" aria-label="${L('Main menu','मुख्य मेनू')}"><div class="logo"><span class="logo-mark">${ic('heart')}</span>${L('Tera Sathi','तेरा साथी')}</div>${nav}
@@ -202,7 +221,7 @@ SCREENS.emergency = () => { const who = S.cards.filter(x => !x.self); const c = 
    <div class="stack s" style="margin-top:14px">
     <div class="emer-step"><span class="step-no">1</span><div><b>${L('Call 112 or 108.','112 या 108 पर फ़ोन करें।')}</b> ${L('Say the address first, then what happened.','पहले पता बताएँ, फिर क्या हुआ।')}</div></div>
     <div class="emer-step"><span class="step-no">2</span><div><b>${L('Tell your people.','अपने लोगों को बताएँ।')}</b> <button class="btn sm" style="background:#fff;color:#8E1A2A;margin-left:6px" onclick="A.alertStart()">${ic('warn')} ${L('Alert my people','मेरे लोगों को सूचना दें')}</button> <button class="btn sm" style="background:rgba(255,255,255,.15);color:#fff;margin-left:4px" onclick="go('#/location')">${ic('pin')} ${L('Send my location','मेरी लोकेशन भेजें')}</button></div></div>
-    <div class="emer-step"><span class="step-no">3</span><div><b>${L('Show the emergency card','आपातकालीन कार्ड दिखाएँ')}</b> ${L('to the ambulance or hospital.','एम्बुलेंस या अस्पताल को।')} ${S.cards.length ? `<button class="btn sm" style="background:#fff;color:#8E1A2A;margin-left:6px" onclick="go('#/card');A.show('${(c||S.cards[0]).id}')">${ic('card')} ${L('Show card','कार्ड दिखाएँ')}</button><button class="btn sm" style="background:rgba(255,255,255,.15);color:#fff;margin-left:4px" onclick="A.qr('${(c||S.cards[0]).id}')">${ic('qr')} QR</button>` : ''}</div></div>
+    <div class="emer-step"><span class="step-no">3</span><div><b>${L('Show the emergency card','आपातकालीन कार्ड दिखाएँ')}</b> ${L('to the ambulance or hospital.','एम्बुलेंस या अस्पताल को।')} ${S.cards.length ? `<button class="btn sm" style="background:#fff;color:#8E1A2A;margin-left:6px" onclick="A.show('${(c||S.cards[0]).id}')">${ic('card')} ${L('Show card','कार्ड दिखाएँ')}</button><button class="btn sm" style="background:rgba(255,255,255,.15);color:#fff;margin-left:4px" onclick="A.qr('${(c||S.cards[0]).id}')">${ic('qr')} QR</button>` : ''}</div></div>
     <div class="emer-step"><span class="step-no">4</span><div><b>${L('Do not move someone hurt in an accident','दुर्घटना में घायल को हिलाएँ नहीं')}</b> ${L('unless they are in danger where they are.','जब तक वहाँ ख़तरा न हो।')}</div></div></div></div>
   ${c && c.address ? `<div class="card" style="margin-top:16px"><h3>${L('Words to read out','पढ़कर सुनाने के शब्द')}</h3><div class="script" style="margin-top:10px">${esc(scriptFor(c))}</div><p class="tiny muted" style="margin-top:6px">${L('From your emergency card. No app can book 108; nothing is booked until someone on the phone says so.','आपके आपातकालीन कार्ड से। कोई ऐप 108 बुक नहीं कर सकता; जब तक फ़ोन पर कोई न कहे, कुछ बुक नहीं होता।')}</p></div>` : `<div class="callout info" style="margin-top:16px">${ic('info')}<div class="grow">${L('Add your home address to your emergency card, and the words to read out on the phone will be ready here.','अपने आपातकालीन कार्ड में घर का पता जोड़ें, तो फ़ोन पर पढ़ने के शब्द यहाँ तैयार रहेंगे।')}</div><button class="btn primary sm" onclick="A.newCard(true)">${L('Add','जोड़ें')}</button></div>`}
   <div class="grid-2" style="margin-top:16px"><button class="need-tile" onclick="go('#/away')"><span class="ico blue">${ic('plane')}</span><span><span class="t">${L('Is the emergency in another city?','क्या आपातकाल दूसरे शहर में है?')}</span><br><span class="s">${L('108 from your phone rings your own city','आपके फ़ोन से 108 आपके अपने शहर में लगता है')}</span></span></button>
@@ -232,10 +251,10 @@ A.saveCard = (form) => {
   c.who = String(fd.get('who') || c.who || '').trim().slice(0, 40);
   if (!c.name) { toast(L('Write the name first.','पहले नाम लिखें।')); return false; }
   const i = S.cards.findIndex(x => x.id === c.id); if (i >= 0) S.cards[i] = c; else S.cards.push(c);
-  save(); toast(L('Saved on this phone.','इस फ़ोन पर सहेजा गया।')); UI.editCard = null; go('#/card'); return false;
+  logAct('Saved an emergency card','आपातकालीन कार्ड सहेजा', c.name); save(); toast(L('Saved on this phone.','इस फ़ोन पर सहेजा गया।')); UI.editCard = null; go('#/card'); return false;
 };
-A.deleteCard = id => { if (!confirm(L('Delete this card from this phone?','यह कार्ड इस फ़ोन से हटाएँ?'))) return; S.cards = S.cards.filter(c => c.id !== id); save(); render(); };
-A.show = id => { UI.showCard = id; render(); };
+A.deleteCard = id => { if (!confirm(L('Delete this card from this phone?','यह कार्ड इस फ़ोन से हटाएँ?'))) return; S.cards = S.cards.filter(c => c.id !== id); logAct('Deleted an emergency card','आपातकालीन कार्ड हटाया'); save(); render(); };
+A.show = id => { if (location.hash !== '#/card') { UI.pendingShow = id; go('#/card'); return; } UI.showCard = id; render(); };
 // A card travels as a small file: shared to WhatsApp where the phone allows it, otherwise downloaded.
 A.exportCard = async id => {
   const c = S.cards.find(x => x.id === id); if (!c) return;
@@ -439,8 +458,8 @@ SCREENS.location = () => `${head(L('Share my location','मेरी लोक�
 // ───── daily "I'm OK" ─────
 A.ok = () => {
   const to = S.people.filter(p => S.checkin.to.includes(p.id));
-  const d = today(); const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  if (S.checkin.last !== d) { S.checkin.streak = S.checkin.last === yesterday ? (S.checkin.streak || 0) + 1 : 1; S.checkin.last = d; save(); }
+  const d = today(); const yesterday = dayAdd(-1);
+  if (S.checkin.last !== d) { S.checkin.streak = S.checkin.last === yesterday ? (S.checkin.streak || 0) + 1 : 1; S.checkin.last = d; logAct('Opened today\'s "I\'m OK" message','आज का "मैं ठीक हूँ" संदेश खोला'); save(); }
   render();
   if (!to.length) { toast(L('Choose who gets your "I\'m OK" below.','नीचे चुनें कि आपका "मैं ठीक हूँ" किसे जाए।')); return; }
   const text = S.checkin.msg || L('I\'m OK today. 🙂','मैं आज ठीक हूँ। 🙂');
@@ -474,7 +493,7 @@ A.checkTo = (id, on) => { const s = new Set(S.checkin.to); on ? s.add(id) : s.de
 // messages app opens with every person and the message filled in. The app sends nothing itself.
 A.openUrl = u => { location.href = u; };
 const smsLink = (nums, body) => /iPhone|iPad|iPod/.test(navigator.userAgent) ? `sms:/open?addresses=${nums.join(',')}&body=${encodeURIComponent(body)}` : `sms:${nums.join(',')}?body=${encodeURIComponent(body)}`;
-const alertPeople = () => S.people.slice().sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0));
+const alertPeople = () => S.people.filter(p => p.alert !== false).sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0));
 function alertMessage(test){
   const me = myCard(); const name = (me && me.name) || L('me','मैं');
   const parts = [test ? L('TEST — no emergency. ','टेस्ट — कोई आपातकाल नहीं। ') : '', fill(L('EMERGENCY from {n} (sent with Tera Sathi). I need help.','{n} की ओर से आपातकाल (तेरा साथी से भेजा)। मुझे मदद चाहिए।'), { n: name })];
@@ -491,13 +510,14 @@ function alertSheet(){ const a = UI.alert; return `<div class="sheet-head"><h2>$
   <button class="btn outline lg block" style="margin-top:14px" onclick="A.alertCancel()">${ic('x')} ${L('Cancel — do not send','रद्द करें — न भेजें')}</button>`; }
 A.alertStart = () => {
   if (!S.people.length) { toast(L('Add your people first.','पहले अपने लोग जोड़ें।')); go('#/people'); return; }
+  if (!alertPeople().length) { toast(L('Nobody is set to get your alert. Tick "Gets my emergency alert" for someone.','किसी को आपकी सूचना नहीं जाएगी। किसी के लिए "मेरी आपातकालीन सूचना पाएँ" चुनें।')); go('#/people'); return; }
   clearInterval(UI.alertTimer); UI.alert = { left: 5, loc: null };
   if (S.alert.location && navigator.geolocation) navigator.geolocation.getCurrentPosition(p => { if (UI.alert) { UI.alert.loc = `https://maps.google.com/?q=${p.coords.latitude.toFixed(5)},${p.coords.longitude.toFixed(5)}`; UI.sheet = alertSheet(); render(); } }, () => {}, { enableHighAccuracy:true, timeout:5000, maximumAge:60000 });
   UI.sheet = alertSheet(); render();
   UI.alertTimer = setInterval(() => { if (!UI.alert) return clearInterval(UI.alertTimer); UI.alert.left--; if (UI.alert.left <= 0) { clearInterval(UI.alertTimer); A.alertSend(); } else { UI.sheet = alertSheet(); render(); } }, 1000);
 };
-A.alertCancel = () => { clearInterval(UI.alertTimer); UI.alert = null; UI.sheet = null; render(); toast(L('Cancelled. Nothing was sent.','रद्द किया। कुछ नहीं भेजा गया।')); };
-A.alertSend = () => { const body = alertMessage(false); const list = alertPeople(); UI.alert = null;
+A.alertCancel = () => { clearInterval(UI.alertTimer); UI.alert = null; UI.sheet = null; logAct('Cancelled an emergency alert before sending','भेजने से पहले आपातकालीन सूचना रद्द की'); save(); render(); toast(L('Cancelled. Nothing was sent.','रद्द किया। कुछ नहीं भेजा गया।')); };
+A.alertSend = () => { const body = alertMessage(false); const list = alertPeople(); UI.alert = null; logAct('Opened the emergency alert in Messages','मैसेज में आपातकालीन सूचना खोली', list.map(p => p.name).join(', ')); save();
   UI.sheet = `<div class="sheet-head"><h2>${L('Press Send in your messages app','अपने मैसेज ऐप में भेजें दबाएँ')}</h2><button class="x" aria-label="${L('Close','बंद करें')}" onclick="A.close()">${ic('x')}</button></div>
    <p class="small muted">${L('The message is ready for everyone. If it did not open, send it on WhatsApp instead:','संदेश सबके लिए तैयार है। अगर नहीं खुला, तो व्हाट्सऐप पर भेजें:')}</p>
    <div class="stack s" style="margin-top:10px">${list.map(p => `<a class="btn outline block" href="${waLink(p.phone, body)}" target="_blank" rel="noopener">${ic('chat')} ${esc(p.name)}</a>`).join('')}</div>
@@ -551,7 +571,7 @@ SCREENS.parent = () => `${head(L('Set it up on your parent\'s phone','मात�
 
 // ───── my people ─────
 A.savePerson = form => {
-  const fd = new FormData(form); const p = { id: UI.editPerson || uid(), name: String(fd.get('name') || '').trim().slice(0, 60), phone: String(fd.get('phone') || '').trim().slice(0, 20), rel: String(fd.get('rel') || '').trim().slice(0, 30), area: String(fd.get('area') || '').trim().slice(0, 60), fav: fd.get('fav') === 'on' };
+  const fd = new FormData(form); const p = { id: UI.editPerson || uid(), name: String(fd.get('name') || '').trim().slice(0, 60), phone: String(fd.get('phone') || '').trim().slice(0, 20), rel: String(fd.get('rel') || '').trim().slice(0, 30), area: String(fd.get('area') || '').trim().slice(0, 60), fav: fd.get('fav') === 'on', alert: fd.get('alert') === 'on' };
   if (!p.name || !phoneOk(p.phone)) { toast(L('Write a name and a full phone number.','नाम और पूरा फ़ोन नंबर लिखें।')); return false; }
   if (p.fav) S.people.forEach(x => x.fav = false);
   const i = S.people.findIndex(x => x.id === p.id); if (i >= 0) S.people[i] = p; else S.people.push(p);
@@ -564,6 +584,7 @@ A.personSheet = id => { UI.editPerson = id || null; const p = S.people.find(x =>
    <div class="field"><label for="p-phone">${L('Phone','फ़ोन')}</label><input class="input" id="p-phone" name="phone" inputmode="tel" maxlength="20" value="${esc(p.phone)}" required></div>
    <div class="field"><label for="p-rel">${L('Who are they? (e.g. son, neighbour)','वे कौन हैं? (जैसे बेटा, पड़ोसी)')}</label><input class="input" id="p-rel" name="rel" maxlength="30" value="${esc(p.rel)}"></div>
    <div class="field"><label for="p-area">${L('Where they live (city or area)','वे कहाँ रहते हैं (शहर या इलाक़ा)')}</label><input class="input" id="p-area" name="area" maxlength="60" value="${esc(p.area)}"></div>
+   <label class="check"><input type="checkbox" name="alert" ${p.alert !== false ? 'checked' : ''}> ${L('Gets my emergency alert','मेरी आपातकालीन सूचना पाएँ')}</label>
    <label class="check"><input type="checkbox" name="fav" ${p.fav?'checked':''}> ${L('The person I call first (a big button in simple mode)','सबसे पहले जिसे फ़ोन करूँ (आसान मोड में बड़ा बटन)')}</label>
    <button class="btn primary lg block">${L('Save','सहेजें')}</button></form>`; render(); };
 A.deletePerson = id => { if (!confirm(L('Remove this person from this phone?','इस व्यक्ति को इस फ़ोन से हटाएँ?'))) return; S.people = S.people.filter(p => p.id !== id); S.checkin.to = S.checkin.to.filter(x => x !== id); save(); render(); };
@@ -573,14 +594,14 @@ SCREENS.people = () => `${head(L('My people','मेरे लोग'), L('The p
    <label class="check"><input type="checkbox" ${S.alert.location ? 'checked' : ''} onchange="S.alert.location=this.checked;save()"> ${L('Include my location','मेरी लोकेशन जोड़ें')}</label>
    <label class="check" style="margin-top:6px"><input type="checkbox" ${S.alert.medical ? 'checked' : ''} onchange="S.alert.medical=this.checked;save();render()"> ${L('Include my blood group and allergies (off by default: SMS is not private)','मेरा ब्लड ग्रुप और एलर्जी जोड़ें (आमतौर पर बंद: SMS निजी नहीं होता)')}</label>
    <div class="script" style="margin-top:10px">${esc(alertMessage(false))}</div>
-   <button class="btn outline sm" style="margin-top:10px" onclick="A.alertTest()">${ic('chat')} ${fill(L('Send a test to {n}','{n} को टेस्ट भेजें'), { n: alertPeople()[0].name })}</button></div>` : ''}
-  ${S.people.length ? `<div class="card"><div class="list">${S.people.map(p => `<div class="li"><span class="avatar">${esc(p.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span><div class="grow"><div class="t">${esc(p.name)}${p.fav ? ` <span class="badge b-teal">${ic('star')}${L('First to call','सबसे पहले')}</span>` : ''}</div><div class="s">${esc([p.rel, p.area, p.phone].filter(Boolean).join(' · '))}</div></div>
+   <button class="btn outline sm" style="margin-top:10px" onclick="A.alertTest()">${ic('chat')} ${alertPeople().length ? fill(L('Send a test to {n}','{n} को टेस्ट भेजें'), { n: alertPeople()[0].name }) : L('Send a test','टेस्ट भेजें')}</button></div>` : ''}
+  ${S.people.length ? `<div class="card"><div class="list">${S.people.map(p => `<div class="li"><span class="avatar">${esc(p.name.split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase())}</span><div class="grow"><div class="t">${esc(p.name)}${p.fav ? ` <span class="badge b-teal">${ic('star')}${L('First to call','सबसे पहले')}</span>` : ''}</div><div class="s">${esc([p.rel, p.area, p.phone].filter(Boolean).join(' · '))}</div>${p.alert === false ? `<div class="tiny muted">${L('Does not get your emergency alert','आपकी आपातकालीन सूचना नहीं पाते')}</div>` : ''}</div>
     <a class="icon-btn" href="${tel(p.phone)}" aria-label="${fill(L('Call {n}','{n} को फ़ोन करें'), { n: p.name })}">${ic('phone')}</a><a class="icon-btn" href="${waLink(p.phone, '')}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(p.name)}">${ic('chat')}</a><button class="icon-btn" aria-label="${L('Edit','बदलें')} ${esc(p.name)}" onclick="A.personSheet('${p.id}')">${ic('edit')}</button><button class="icon-btn" aria-label="${L('Delete','हटाएँ')} ${esc(p.name)}" onclick="A.deletePerson('${p.id}')">${ic('trash')}</button></div>`).join('')}</div></div>`
   : `<div class="card"><div class="empty"><div class="ico teal">${ic('users')}</div><h3>${L('Nobody yet','अभी कोई नहीं')}</h3><p class="small">${L('Add family, a neighbour and your doctor. They are used for calls, "I\'m OK" and sharing your location.','परिवार, पड़ोसी और डॉक्टर को जोड़ें। फ़ोन, "मैं ठीक हूँ" और लोकेशन भेजने के लिए।')}</p></div></div>`}`;
 
 // ───── settings and privacy ─────
-A.backup = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app:'tera-sathi-v1p', saved:new Date().toISOString(), data:S }, null, 2)], { type:'application/json' })); a.download = 'tera-sathi-backup-' + today() + '.json'; a.click(); toast(L('Backup downloaded. Keep it somewhere safe — it has your cards.','बैकअप डाउनलोड हुआ। सुरक्षित रखें — इसमें आपके कार्ड हैं।')); };
-A.restore = input => { const f = input.files && input.files[0]; if (!f) return; if (f.size > 1e6) { toast(L('That file is too big to be a backup.','यह फ़ाइल बैकअप के लिए बहुत बड़ी है।')); return; }
+A.backup = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app:'tera-sathi-v1p', saved:new Date().toISOString(), data:S }, null, 2)], { type:'application/json' })); a.download = 'tera-sathi-backup-' + today() + '.json'; a.click(); S.lastBackup = new Date().toISOString(); logAct('Downloaded a backup','बैकअप डाउनलोड किया'); save(); render(); toast(L('Backup downloaded. Keep it somewhere safe — it has your cards.','बैकअप डाउनलोड हुआ। सुरक्षित रखें — इसमें आपके कार्ड हैं।')); };
+A.restore = input => { const f = input.files && input.files[0]; if (!f) return; if (f.size > 2500000) { toast(L('That file is too big to be a backup.','यह फ़ाइल बैकअप के लिए बहुत बड़ी है।')); return; }
   f.text().then(t => { const j = JSON.parse(t); if (!j || j.app !== 'tera-sathi-v1p' || !j.data) throw 0; const d = j.data;
     const lang = S.lang; S = cleanState(Object.assign({}, typeof d === 'object' && d ? d : {}, { started: true })); if (!S.lang) S.lang = lang || 'en';
     save(); toast(L('Restored from the backup.','बैकअप से वापस लाया गया।')); render(); }).catch(() => toast(L('That is not a Tera Sathi backup file.','यह तेरा साथी की बैकअप फ़ाइल नहीं है।'))); };
@@ -594,7 +615,7 @@ SCREENS.settings = () => `${head(L('Settings','सेटिंग्स'))}
    <div class="li"><div class="grow"><div class="t">${L('Dark theme','गहरी थीम')}</div></div><label class="switch"><input type="checkbox" ${S.theme==='dark'?'checked':''} onchange="S.theme=this.checked?'dark':'light';save();render()" aria-label="${L('Dark theme','गहरी थीम')}"><i></i></label></div></div></div>
   <div class="card"><h3>${L('Your data','आपका डेटा')}</h3><p class="small muted" style="margin:6px 0 12px">${L('Everything is stored only in this phone\'s browser. If you clear the browser or lose the phone, it is gone — keep a backup.','सब कुछ सिर्फ़ इस फ़ोन के ब्राउज़र में रहता है। ब्राउज़र साफ़ करने या फ़ोन खोने पर सब चला जाएगा — बैकअप रखें।')}</p>
    <div class="row wrap"><button class="btn outline" onclick="A.backup()">${ic('download')} ${L('Download a backup','बैकअप डाउनलोड करें')}</button><label class="btn outline" style="cursor:pointer">${ic('upload')} ${L('Restore a backup','बैकअप वापस लाएँ')}<input type="file" accept="application/json,.json" style="display:none" onchange="A.restore(this)"></label><button class="btn soft-red" onclick="A.erase()">${ic('trash')} ${L('Erase everything','सब मिटाएँ')}</button></div>
-   <div class="callout warn" style="margin-top:12px">${ic('warn')}<div>${L('The backup file holds your cards — illnesses, addresses, phone numbers. Keep it private: do not post it in a group.','बैकअप फ़ाइल में आपके कार्ड हैं — बीमारियाँ, पते, फ़ोन नंबर। इसे निजी रखें: किसी ग्रुप में न डालें।')}</div></div></div>
+   <div class="callout warn" style="margin-top:12px">${ic('warn')}<div>${L('The backup can hold cards, medicines, records and phone numbers. Keep it private: do not post it in a group.','बैकअप में कार्ड, दवाइयाँ, रिकॉर्ड और फ़ोन नंबर हो सकते हैं। इसे निजी रखें: किसी ग्रुप में न डालें।')}</div></div></div>
   <div class="card"><h3>${L('Put Tera Sathi on the home screen','तेरा साथी को होम स्क्रीन पर रखें')}</h3>
    ${UI.installEvt ? `<button class="btn primary" style="margin-top:10px" onclick="A.install()">${ic('download')} ${L('Install the app','ऐप इंस्टॉल करें')}</button>` : ''}
    <ul class="small" style="padding-left:18px;margin:10px 0 0;line-height:1.8"><li><b>Android (Chrome):</b> ${L('menu ⋮ → "Add to Home screen" or "Install app".','मेनू ⋮ → "Add to Home screen" या "Install app"।')}</li><li><b>iPhone (Safari):</b> ${L('Share button → "Add to Home Screen".','शेयर बटन → "Add to Home Screen"।')}</li></ul>
@@ -618,7 +639,7 @@ function render(){
   document.getElementById('app').innerHTML = id === 'welcome' ? scr() : shell(id, scr());
   drawToasts();
 }
-window.addEventListener('hashchange', () => { UI.sheet = null; UI.showCard = null; render(); const c = document.getElementById('content'); if (c) c.scrollTop = 0; });
+window.addEventListener('hashchange', () => { UI.sheet = null; UI.showCard = UI.pendingShow || null; UI.pendingShow = null; render(); const c = document.getElementById('content'); if (c) c.scrollTop = 0; });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (UI.sheet) A.close(); else if (UI.showCard) { UI.showCard = null; render(); } } });
 window.addEventListener('error', () => { const b = document.getElementById('crash'); if (b) b.hidden = false; });
 render();
